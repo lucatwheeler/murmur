@@ -16,14 +16,39 @@ final class BarPanelController {
         self.controller = controller
     }
 
+    private var hideTask: Task<Void, Never>?
+
     func show() {
+        hideTask?.cancel()
+        hideTask = nil
         if panel == nil { build() }
+        guard let panel else { return }
         reposition()
-        panel?.orderFrontRegardless()
+        panel.alphaValue = 1
+        panel.orderFrontRegardless()
     }
 
+    /// Fades out after a short grace period instead of vanishing instantly. The grace
+    /// matters as much as the fade: a rapid state flap (phantom key release, cancelled
+    /// dictation) would otherwise blink the bar in and out.
     func hide() {
-        panel?.orderOut(nil)
+        guard hideTask == nil else { return }
+        hideTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, let panel = self?.panel else { return }
+            // The async overload resumes when the fade finishes.
+            await NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.18
+                panel.animator().alphaValue = 0
+            }
+            guard !Task.isCancelled else {
+                panel.alphaValue = 1
+                return
+            }
+            panel.orderOut(nil)
+            panel.alphaValue = 1
+            self?.hideTask = nil
+        }
     }
 
     private func build() {
@@ -52,21 +77,24 @@ final class BarPanelController {
     }
 
     /// Sits above the Dock on the screen the pointer is on, so it follows you across
-    /// displays without ever covering the caret.
+    /// displays without ever covering the caret. Only moves the panel when something
+    /// actually changed — calling this on a timer must not make the bar tremble.
     func reposition() {
         guard let panel, let hosting = panel.contentView else { return }
 
         let size = hosting.fittingSize
-        panel.setContentSize(size)
-
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) }
             ?? NSScreen.main
         guard let frame = screen?.visibleFrame else { return }
 
-        let x = frame.midX - size.width / 2
-        let y = frame.minY + 96
-        panel.setFrameOrigin(NSPoint(x: x.rounded(), y: y.rounded()))
+        let origin = NSPoint(x: (frame.midX - size.width / 2).rounded(),
+                             y: (frame.minY + 96).rounded())
+        let target = NSRect(origin: origin, size: size)
+        if abs(panel.frame.width - size.width) > 1 || abs(panel.frame.height - size.height) > 1
+            || abs(panel.frame.origin.x - origin.x) > 1 || abs(panel.frame.origin.y - origin.y) > 1 {
+            panel.setFrame(target, display: true)
+        }
     }
 }
 

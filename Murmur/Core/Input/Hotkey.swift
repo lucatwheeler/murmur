@@ -47,8 +47,9 @@ enum HotkeyChoice: String, CaseIterable, Codable, Identifiable {
     var systemConflict: String? {
         switch self {
         case .fn:
-            return "Set “Press 🌐 to” to “Do Nothing” in System Settings → Keyboard, "
-                 + "or macOS will also open the emoji picker."
+            return "Set “Press 🌐 to” to “Do Nothing” in System Settings → Keyboard, then "
+                 + "log out and back in — running system processes keep the old binding "
+                 + "alive and will steal the held key until then."
         default:
             return nil
         }
@@ -73,6 +74,13 @@ final class HotkeyManager {
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var isDown = false
+
+    /// Pending debounced release. macOS sometimes reports a modifier as briefly released
+    /// while it is still physically held — the Globe/fn key is notorious for this when the
+    /// system has (or recently had) its own binding on it. A release only counts if no
+    /// re-press arrives within the grace window, so a micro-flap can't end the dictation.
+    private var releaseTask: Task<Void, Never>?
+    private let releaseGraceMs = 180
 
     func start() -> Bool {
         stop()
@@ -116,6 +124,8 @@ final class HotkeyManager {
         }
         tap = nil
         runLoopSource = nil
+        releaseTask?.cancel()
+        releaseTask = nil
         isDown = false
     }
 
@@ -130,9 +140,28 @@ final class HotkeyManager {
             // any key that merely *carries* the flag (arrows carry fn) would trigger.
             guard event.getIntegerValueField(.keyboardEventKeycode) == choice.keyCode else { return }
             let down = event.flags.contains(choice.deviceFlag)
-            guard down != isDown else { return }
-            isDown = down
-            down ? onPress?() : onRelease?()
+
+            if down {
+                // A re-press inside the grace window is the tail of a micro-flap:
+                // swallow it and let the ongoing dictation continue uninterrupted.
+                if let pending = releaseTask {
+                    pending.cancel()
+                    releaseTask = nil
+                    return
+                }
+                guard !isDown else { return }
+                isDown = true
+                onPress?()
+            } else {
+                guard isDown, releaseTask == nil else { return }
+                releaseTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(self?.releaseGraceMs ?? 180))
+                    guard !Task.isCancelled, let self else { return }
+                    self.releaseTask = nil
+                    self.isDown = false
+                    self.onRelease?()
+                }
+            }
 
         case .keyDown:
             guard isCapturing,

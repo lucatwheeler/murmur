@@ -100,24 +100,24 @@ struct BarView: View {
                 .font(.system(size: 13.5, weight: .medium, design: .rounded))
                 .foregroundStyle(.primary)
                 .fixedSize()
-        } else if !preview.isEmpty {
-            Text(preview)
-                .font(.system(size: 13.5, weight: .regular, design: .rounded))
-                .foregroundStyle(.primary)
-                .lineLimit(2)
-                .truncationMode(.head)
-                .frame(maxWidth: 380, alignment: .leading)
-                .transition(.opacity.combined(with: .move(edge: .leading)))
-        } else if isRecording {
-            // Before the first words arrive, say plainly that the mic is open.
-            Text("Listening…")
-                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(accent)
-                .transition(.opacity)
-        } else if case .thinking = phase {
-            Text("Transcribing…")
-                .font(.system(size: 13.5, weight: .medium, design: .rounded))
-                .foregroundStyle(.secondary)
+        } else if isRecording || phase == .thinking {
+            // One fixed-width container for the whole live session. Letting the pill
+            // resize as words stream in made it jitter and re-centre thirty times a
+            // second; a constant frame keeps it rock still.
+            ZStack(alignment: .leading) {
+                if preview.isEmpty {
+                    Text(isRecording ? "Listening…" : "Transcribing…")
+                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(isRecording ? accent : .secondary)
+                } else {
+                    Text(preview)
+                        .font(.system(size: 13.5, weight: .regular, design: .rounded))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                        .truncationMode(.head)
+                }
+            }
+            .frame(width: 380, height: 36, alignment: .leading)
         }
     }
 
