@@ -58,12 +58,29 @@ final class DictationController {
 
     // MARK: - Lifecycle
 
+    /// True when the global key tap is actually installed and listening.
+    private(set) var isHotkeyActive = false
+
     func startListening() {
         hotkey.choice = settings.hotkey
         needsAccessibility = !Permissions.hasAccessibility
-        _ = hotkey.start()
+        isHotkeyActive = hotkey.start()
         // Warm the model so the first dictation of the day isn't the slow one.
         pipeline.prewarm(mode: settings.mode, appContext: nil)
+    }
+
+    /// Re-checks permissions and, if Accessibility has just been granted, installs the key
+    /// tap that couldn't be created at launch. Without this, granting the permission
+    /// appears to do nothing until the app is restarted.
+    func refreshPermissionState() {
+        let trusted = Permissions.hasAccessibility
+        needsAccessibility = !trusted
+        if trusted && !isHotkeyActive {
+            isHotkeyActive = hotkey.start()
+        } else if !trusted && isHotkeyActive {
+            hotkey.stop()
+            isHotkeyActive = false
+        }
     }
 
     func updateHotkey() {

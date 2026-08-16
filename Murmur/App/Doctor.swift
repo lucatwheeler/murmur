@@ -41,14 +41,32 @@ enum Doctor {
         print("Murmur doctor\n")
 
         // MARK: Permissions
-        line("Accessibility", Permissions.hasAccessibility,
-             ok: "granted — Murmur can type into other apps",
-             bad: "MISSING — Murmur cannot type. System Settings → Privacy & Security → Accessibility")
+        //
+        // Prefer the running app's own report. A binary launched from a terminal is
+        // assessed by macOS against the terminal, not against Murmur, so checking directly
+        // here produces confident nonsense.
+        let live = StatusFile.read()
+        let isFresh = live.map { Date().timeIntervalSince($0.updated) < 15 } ?? false
 
-        let mic = Permissions.microphoneStatus
-        line("Microphone", mic == .authorized,
-             ok: "granted",
-             bad: "MISSING (\(describe(mic))) — System Settings → Privacy & Security → Microphone")
+        if let live, isFresh {
+            print("  (reported by the running app)\n")
+            line("Accessibility", live.accessibility,
+                 ok: "granted — Murmur can type into other apps",
+                 bad: "MISSING — System Settings → Privacy & Security → Accessibility, then add build/Murmur.app")
+            line("Microphone", live.microphone == "authorized",
+                 ok: "granted",
+                 bad: "MISSING (\(live.microphone)) — System Settings → Privacy & Security → Microphone")
+            line("Hotkey", live.hotkeyTapInstalled,
+                 ok: "listening",
+                 bad: "not listening — needs Accessibility")
+        } else {
+            print("  (Murmur isn't running — start it for an accurate permission report)\n")
+            let mic = Permissions.microphoneStatus
+            line("Accessibility", Permissions.hasAccessibility,
+                 ok: "granted", bad: "not granted, or not readable from a terminal")
+            line("Microphone", mic == .authorized,
+                 ok: "granted", bad: "\(describe(mic))")
+        }
 
         // MARK: Speech
         let installed = await SpeechTranscriber.installedLocales.map { $0.identifier(.bcp47) }
@@ -76,12 +94,16 @@ enum Doctor {
         }
 
         print("")
-        if !Permissions.hasAccessibility {
-            print("Next step: grant Accessibility, then relaunch Murmur.")
-        } else if mic != .authorized {
-            print("Next step: grant Microphone access, then relaunch Murmur.")
-        } else {
+        switch (live, isFresh) {
+        case (let live?, true) where !live.accessibility:
+            print("Next step: add build/Murmur.app under Accessibility and switch it on.")
+            print("Murmur picks the permission up on its own — no relaunch needed.")
+        case (let live?, true) where live.microphone != "authorized":
+            print("Next step: allow the microphone. Hold your hotkey once and macOS will ask.")
+        case (_, true):
             print("All set — hold your hotkey and speak.")
+        default:
+            print("Start Murmur (open build/Murmur.app), then run this again.")
         }
     }
 

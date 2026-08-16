@@ -43,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     func applicationDidFinishLaunching(_ notification: Notification) {
         controller.startListening()
         watchPhase()
+        publishStatus()
 
         // Ask for microphone up front; Accessibility is prompted from the menu, since it
         // requires a trip to System Settings and a relaunch on first grant.
@@ -56,6 +57,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     func applicationWillTerminate(_ notification: Notification) {
         controller.stopListening()
         phaseWatcher?.cancel()
+    }
+
+    /// Publishes the app's own permission state so `--doctor` reports the truth rather
+    /// than what a terminal-launched process happens to see.
+    private var statusWatcher: Task<Void, Never>?
+
+    private func publishStatus() {
+        statusWatcher = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                StatusFile.write(hotkeyTapInstalled: controller.isHotkeyActive)
+                // Permissions change while the app is running; keep it fresh.
+                controller.refreshPermissionState()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
     }
 
     /// Mirrors dictation state into the menu bar icon and shows/hides the floating bar.
