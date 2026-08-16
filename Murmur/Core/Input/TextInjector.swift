@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 
 /// Puts text into whatever app you were using.
 ///
@@ -29,8 +30,15 @@ enum TextInjector {
         }
         lastInsertion = Date()
 
-        if insertViaAccessibility(toInsert) { return .accessibility }
+        // Paste is the only path. The accessibility set-text route looked cleaner (no
+        // clipboard touch), but Electron apps report success for it while inserting
+        // nothing — a silently lost dictation is the worst possible failure. ⌘V works
+        // in effectively every app; AX is still used read-only for the spacing probe.
+        if IsSecureEventInputEnabled() {
+            EventLog.log("insert: WARNING secure input is on (a password field?) — synthetic ⌘V may be blocked")
+        }
         insertViaPaste(toInsert)
+        EventLog.log("insert: pasted \(toInsert.count) chars")
         return .paste
     }
 
@@ -80,59 +88,7 @@ enum TextInjector {
         return s.first
     }
 
-    // MARK: - Accessibility
-
-    private static func insertViaAccessibility(_ text: String) -> Bool {
-        let system = AXUIElementCreateSystemWide()
-
-        var focused: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-              let element = focused as! AXUIElement?
-        else { return false }
-
-        // Only attempt this on elements that actually behave like text fields; setting
-        // selected text on anything else fails silently and eats the dictation.
-        guard isTextElement(element), isSettable(element, kAXSelectedTextAttribute as CFString) else {
-            return false
-        }
-
-        let result = AXUIElementSetAttributeValue(
-            element, kAXSelectedTextAttribute as CFString, text as CFString
-        )
-        guard result == .success else { return false }
-
-        // Verify: some apps report success without inserting anything.
-        var check: CFTypeRef?
-        if AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &check) == .success,
-           let value = check as? String, !value.contains(text.trimmingCharacters(in: .whitespaces)) {
-            // Only trust the failure signal for short insertions into short fields; long
-            // documents may legitimately not contain the string verbatim after formatting.
-            if value.count < 5000 && text.count < 200 { return false }
-        }
-        return true
-    }
-
-    private static func isTextElement(_ element: AXUIElement) -> Bool {
-        var roleRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &roleRef) == .success,
-              let role = roleRef as? String
-        else { return false }
-
-        if role == kAXTextFieldRole || role == kAXTextAreaRole || role == kAXComboBoxRole {
-            return true
-        }
-        // Web content and editors often report a generic role but still expose a text API.
-        var selected: CFTypeRef?
-        return AXUIElementCopyAttributeValue(element, kAXSelectedTextAttribute as CFString, &selected) == .success
-    }
-
-    private static func isSettable(_ element: AXUIElement, _ attribute: CFString) -> Bool {
-        var settable: DarwinBoolean = false
-        guard AXUIElementIsAttributeSettable(element, attribute, &settable) == .success else { return false }
-        return settable.boolValue
-    }
-
-    // MARK: - Clipboard fallback
+    // MARK: - Clipboard paste
 
     private static func insertViaPaste(_ text: String) {
         let pasteboard = NSPasteboard.general
@@ -151,9 +107,11 @@ enum TextInjector {
 
         pressCommandV()
 
-        // Restore after the paste has had time to land. Too eager and the target app
-        // reads the restored clipboard instead of our text.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+        // Restore after the paste has had time to land. This must be generous: an
+        // Electron app under load can process the synthetic ⌘V hundreds of ms later,
+        // and restoring too early makes it paste the OLD clipboard — worse than a
+        // visible delay ever could be.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
             pasteboard.clearContents()
             guard let saved, !saved.isEmpty else { return }
             let items: [NSPasteboardItem] = saved.map { dict in
