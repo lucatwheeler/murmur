@@ -29,6 +29,10 @@ final class AppSettings {
     var keepHistory: Bool {
         didSet { defaults.set(keepHistory, forKey: Keys.history) }
     }
+    /// Ask, per meeting, whether to transcribe the user's side.
+    var offerMeetingTranscription: Bool {
+        didSet { defaults.set(offerMeetingTranscription, forKey: Keys.meetings) }
+    }
 
     var locale: Locale { Locale(identifier: localeIdentifier) }
 
@@ -42,6 +46,7 @@ final class AppSettings {
         static let learn = "learnFromCorrections"
         static let appAware = "appAwareFormatting"
         static let history = "keepHistory"
+        static let meetings = "offerMeetingTranscription"
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -53,5 +58,6 @@ final class AppSettings {
         self.learnFromCorrections = defaults.object(forKey: Keys.learn) as? Bool ?? true
         self.appAwareFormatting = defaults.object(forKey: Keys.appAware) as? Bool ?? true
         self.keepHistory = defaults.object(forKey: Keys.history) as? Bool ?? true
+        self.offerMeetingTranscription = defaults.object(forKey: Keys.meetings) as? Bool ?? true
     }
 }

@@ -35,6 +35,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         settings: settings, vocabulary: vocabulary, history: history
     )
     private lazy var bar = BarPanelController(controller: controller)
+    private lazy var meetingPrompt = MeetingPromptController(controller: controller)
+    private var promptShowing = false
+    private var barVisible = false
 
     @Published private(set) var menuBarSymbol = "mic"
     private var observation: NSKeyValueObservation?
@@ -87,27 +90,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                 if phase != last {
                     last = phase
                     switch phase {
-                    case .idle:
-                        menuBarSymbol = "mic"
-                        bar.hide()
-                    case .announce:
-                        menuBarSymbol = "mic"
-                        bar.show()
-                    case .recording:
-                        menuBarSymbol = "mic.fill"
-                        bar.show()
-                    case .thinking:
-                        menuBarSymbol = "waveform"
-                        bar.show()
-                    case .inserted:
-                        menuBarSymbol = "checkmark.circle"
-                        bar.show()
-                    case .failed:
-                        menuBarSymbol = "exclamationmark.triangle"
-                        bar.show()
+                    case .idle:      menuBarSymbol = "mic"
+                    case .announce:  menuBarSymbol = "mic"
+                    case .recording: menuBarSymbol = "mic.fill"
+                    case .thinking:  menuBarSymbol = "waveform"
+                    case .inserted:  menuBarSymbol = "checkmark.circle"
+                    case .failed:    menuBarSymbol = "exclamationmark.triangle"
                     }
                 }
-                if phase == .recording { bar.reposition() }
+
+                // One rule for the pill: visible when anything is happening — a dictation
+                // phase, or a meeting transcribing in the background.
+                let visible = phase != .idle || controller.meetingSession.isRunning
+                if visible != barVisible {
+                    barVisible = visible
+                    visible ? bar.show() : bar.hide()
+                } else if visible {
+                    bar.reposition()
+                }
+
+                // Surface / retire the meeting consent card.
+                let wantsPrompt = controller.meetingPrompt != nil
+                if wantsPrompt != promptShowing {
+                    promptShowing = wantsPrompt
+                    if let prompt = controller.meetingPrompt {
+                        meetingPrompt.show(name: prompt.name)
+                    } else {
+                        meetingPrompt.hide()
+                    }
+                }
                 try? await Task.sleep(for: .milliseconds(80))
             }
         }

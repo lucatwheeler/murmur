@@ -67,6 +67,7 @@ final class HotkeyManager {
     var onPress: (() -> Void)?
     var onRelease: (() -> Void)?
     var onCancel: (() -> Void)?
+    var onLatch: ((Bool) -> Void)?
 
     var choice: HotkeyChoice = .rightOption
     /// True while a dictation is in flight; enables the Escape watcher.
@@ -133,6 +134,7 @@ final class HotkeyManager {
         releaseTask?.cancel()
         releaseTask = nil
         isDown = false
+        if latched { onLatch?(false) }
         latched = false
         lastDownAt = nil
     }
@@ -149,6 +151,7 @@ final class HotkeyManager {
                 if latched {
                     EventLog.log("hotkey: latch closed by tap")
                     latched = false
+                    onLatch?(false)
                     isDown = false
                     lastDownAt = nil
                     onRelease?()
@@ -163,6 +166,7 @@ final class HotkeyManager {
                     releaseTask = nil
                     if let first = lastDownAt, Date().timeIntervalSince(first) < doubleTapWindow {
                         latched = true
+                        onLatch?(true)
                         EventLog.log("hotkey: double-tap — latched open")
                     } else {
                         EventLog.log("hotkey: phantom release swallowed")

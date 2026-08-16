@@ -105,7 +105,10 @@ private struct BarHost: View {
     var body: some View {
         BarView(
             phase: controller.phase,
-            level: controller.level
+            level: controller.level,
+            isLatched: controller.isLatched,
+            recordingStarted: controller.recordingStarted,
+            meetingName: controller.meetingSession.isRunning ? controller.meetingSession.appName : nil
         )
         .padding(10)   // room for the shadow, which would otherwise clip
     }

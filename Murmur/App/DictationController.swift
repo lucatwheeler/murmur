@@ -63,8 +63,17 @@ final class DictationController {
     /// Attaching the analyzer to the audio stream; end() awaits this before finishing.
     private var attachTask: Task<Bool, Never>?
 
-    private var recordingStarted: Date?
+    private(set) var recordingStarted: Date?
     private var contextForSession: String?
+
+    /// True while a double-tap has locked the recording open.
+    private(set) var isLatched = false
+
+    /// Meeting detection & transcription.
+    private let meetingWatcher = MeetingWatcher()
+    let meetingSession = MeetingSession()
+    /// Non-nil while we're asking "transcribe this meeting?".
+    private(set) var meetingPrompt: (bundle: String, name: String)?
 
     /// Set when Accessibility is missing, so the UI can prompt rather than fail silently.
     private(set) var needsAccessibility = false
@@ -82,6 +91,15 @@ final class DictationController {
         hotkey.onPress = { [weak self] in self?.begin() }
         hotkey.onRelease = { [weak self] in self?.end() }
         hotkey.onCancel = { [weak self] in self?.cancel() }
+        hotkey.onLatch = { [weak self] latched in self?.isLatched = latched }
+
+        // The meeting pill borrows the same level meter while no dictation is running.
+        meetingSession.onLevel = { [weak self] value in
+            Task { @MainActor in
+                guard let self, self.phase == .idle else { return }
+                self.level = value
+            }
+        }
     }
 
     // MARK: - Lifecycle
@@ -92,6 +110,60 @@ final class DictationController {
         isHotkeyActive = hotkey.start()
         pipeline.prewarm(mode: settings.mode, appContext: nil)
         prepareNextSession()
+
+        meetingWatcher.ownCaptureActive = { [weak self] in
+            guard let self else { return false }
+            return self.phase.isBusy || self.meetingSession.isRunning
+        }
+        meetingWatcher.onMeetingStart = { [weak self] bundle, name in
+            guard let self, self.settings.offerMeetingTranscription,
+                  !self.meetingSession.isRunning else { return }
+            self.meetingPrompt = (bundle, name)
+        }
+        meetingWatcher.start()
+
+        // Auto-stop when the meeting app quits.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification,
+            object: nil, queue: .main
+        ) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            else { return }
+            Task { @MainActor in
+                guard let self, self.meetingSession.isRunning,
+                      app.bundleIdentifier == self.meetingSession.appBundle else { return }
+                self.stopMeeting()
+            }
+        }
+    }
+
+    // MARK: - Meetings
+
+    func acceptMeetingPrompt() {
+        guard let prompt = meetingPrompt else { return }
+        meetingPrompt = nil
+        Task { @MainActor in
+            await meetingSession.start(bundle: prompt.bundle, name: prompt.name, locale: settings.locale)
+            if meetingSession.isRunning {
+                announce("Transcribing your side of \(prompt.name)", for: 3)
+            } else {
+                announce("Couldn't start the meeting transcript", for: 3)
+            }
+        }
+    }
+
+    func declineMeetingPrompt() {
+        EventLog.log("meetings: declined")
+        meetingPrompt = nil
+    }
+
+    func stopMeeting() {
+        Task { @MainActor in
+            if let url = await meetingSession.stop() {
+                level = 0
+                announce("Meeting transcript saved — \(url.lastPathComponent)", for: 4)
+            }
+        }
     }
 
     func updateHotkey() {
@@ -219,6 +291,7 @@ final class DictationController {
         let audioSeconds = recordingStarted.map { Date().timeIntervalSince($0) } ?? 0
         EventLog.log("end: released after \(String(format: "%.2f", audioSeconds))s")
         hotkey.isCapturing = false
+        isLatched = false
         capture.stop()          // stop the mic promptly; the stream's backlog survives
         level = 0
         phase = .thinking

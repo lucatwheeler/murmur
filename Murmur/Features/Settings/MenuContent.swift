@@ -21,6 +21,13 @@ struct MenuContent: View {
 
         Text("Hold \(controller.settings.hotkey.title) to dictate · double-tap to lock")
 
+        if controller.meetingSession.isRunning {
+            Divider()
+            Button("Stop Transcribing \(controller.meetingSession.appName)") {
+                controller.stopMeeting()
+            }
+        }
+
         Divider()
 
         Picker("Mode", selection: $controller.settings.mode) {

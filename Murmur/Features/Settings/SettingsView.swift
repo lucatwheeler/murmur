@@ -80,6 +80,8 @@ private struct GeneralSettings: View {
                 Toggle("Play sounds", isOn: $controller.settings.soundEnabled)
                 Toggle("Keep a local history of dictations",
                        isOn: $controller.settings.keepHistory)
+                Toggle("Ask to transcribe my side of meetings (Zoom, Teams…)",
+                       isOn: $controller.settings.offerMeetingTranscription)
             }
 
             Section("Permissions") {
