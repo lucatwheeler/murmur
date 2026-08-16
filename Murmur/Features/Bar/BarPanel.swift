@@ -105,9 +105,7 @@ private struct BarHost: View {
     var body: some View {
         BarView(
             phase: controller.phase,
-            level: controller.level,
-            preview: controller.livePreview,
-            mode: controller.settings.mode
+            level: controller.level
         )
         .padding(10)   // room for the shadow, which would otherwise clip
     }

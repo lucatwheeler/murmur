@@ -14,12 +14,70 @@ enum TextInjector {
         case paste
     }
 
+    /// When the previous dictation ended and this one begins mid-line, the takes run
+    /// together ("now?It's"). Track our own insertions so the fallback heuristic knows
+    /// a take just happened.
+    private static var lastInsertion: Date?
+
     @discardableResult
     static func insert(_ text: String) -> Method {
         guard !text.isEmpty else { return .accessibility }
-        if insertViaAccessibility(text) { return .accessibility }
-        insertViaPaste(text)
+
+        var toInsert = text
+        if needsLeadingSpace(before: text) {
+            toInsert = " " + text
+        }
+        lastInsertion = Date()
+
+        if insertViaAccessibility(toInsert) { return .accessibility }
+        insertViaPaste(toInsert)
         return .paste
+    }
+
+    // MARK: - Spacing
+
+    /// True when the character immediately before the caret would run into the new text.
+    private static func needsLeadingSpace(before text: String) -> Bool {
+        // Never pad text that opens with something that binds left anyway.
+        guard let first = text.first, first.isLetter || first.isNumber else { return false }
+
+        if let previous = characterBeforeCaret() {
+            // Definitive answer: pad unless we're at a natural break already.
+            return !(previous.isWhitespace || previous.isNewline || "([{\"'“‘/-—".contains(previous))
+        }
+
+        // The app wouldn't tell us (web views and Electron mostly). If we inserted
+        // something in the last few minutes, odds are we're continuing the same line.
+        if let last = lastInsertion, Date().timeIntervalSince(last) < 180 { return true }
+        return false
+    }
+
+    /// Reads the single character before the insertion point via the accessibility API.
+    /// Uses the parameterised range read, so a huge document costs nothing.
+    private static func characterBeforeCaret() -> Character? {
+        let system = AXUIElementCreateSystemWide()
+        var focusedRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
+              let element = focusedRef as! AXUIElement?
+        else { return nil }
+
+        var rangeRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success,
+              let rangeValue = rangeRef as! AXValue?
+        else { return nil }
+
+        var range = CFRange()
+        guard AXValueGetValue(rangeValue, .cfRange, &range), range.location > 0 else { return nil }
+
+        var before = CFRange(location: range.location - 1, length: 1)
+        guard let param = AXValueCreate(.cfRange, &before) else { return nil }
+
+        var charRef: CFTypeRef?
+        guard AXUIElementCopyParameterizedAttributeValue(
+                element, kAXStringForRangeParameterizedAttribute as CFString, param, &charRef) == .success,
+              let s = charRef as? String
+        else { return nil }
+        return s.first
     }
 
     // MARK: - Accessibility
