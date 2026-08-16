@@ -6,7 +6,13 @@ import Speech
 /// The engine's native input format rarely matches what the analyser wants, so buffers are
 /// converted on the fly. Level metering happens on the raw buffer before conversion, which
 /// keeps the bar responsive even if conversion hiccups.
-final class AudioCapture {
+///
+/// `nonisolated` is load-bearing, not style: the project defaults every type to MainActor,
+/// but AVAudioEngine delivers tap callbacks on a realtime audio thread. A MainActor-
+/// isolated tap closure trips Swift's runtime isolation check on the first buffer and
+/// kills the process with SIGTRAP — the app crashed this way on every dictation until
+/// this annotation. Nothing in the tap may touch actor-isolated state.
+nonisolated final class AudioCapture {
 
     enum CaptureError: Error {
         case noAnalyzerFormat
@@ -19,6 +25,9 @@ final class AudioCapture {
 
     /// Smoothed 0...1 microphone level, read by the bar's waveform.
     private(set) nonisolated(unsafe) var level: Float = 0
+    /// Diagnostics for --miccheck: proof that audio actually flowed.
+    private(set) nonisolated(unsafe) var buffersDelivered: Int = 0
+    private(set) nonisolated(unsafe) var peakLevel: Float = 0
 
     /// Called on every buffer with the smoothed level, for UI updates.
     var onLevel: (@Sendable (Float) -> Void)?
@@ -51,6 +60,8 @@ final class AudioCapture {
             let smoothed = rms > self.level ? self.level * 0.4 + rms * 0.6
                                             : self.level * 0.85 + rms * 0.15
             self.level = smoothed
+            self.buffersDelivered += 1
+            self.peakLevel = max(self.peakLevel, rms)
             onLevel?(smoothed)
 
             if let converted = Self.convert(buffer, using: converter, to: analyzerFormat) {

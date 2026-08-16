@@ -13,7 +13,7 @@ enum Doctor {
 
     static func runIfRequested() {
         let args = CommandLine.arguments
-        guard args.contains("--doctor") || args.contains("--selftest") else { return }
+        guard args.contains("--doctor") || args.contains("--selftest") || args.contains("--miccheck") else { return }
 
         let sample = args.firstIndex(of: "--selftest").map { i -> String? in
             i + 1 < args.count ? args[i + 1] : nil
@@ -93,6 +93,11 @@ enum Doctor {
             await selfTest(path: samplePath, vocabulary: vocab)
         }
 
+        // MARK: Live microphone
+        if CommandLine.arguments.contains("--miccheck") {
+            await micCheck()
+        }
+
         print("")
         switch (live, isFresh) {
         case (let live?, true) where !live.accessibility:
@@ -104,6 +109,40 @@ enum Doctor {
             print("All set — hold your hotkey and speak.")
         default:
             print("Start Murmur (open build/Murmur.app), then run this again.")
+        }
+    }
+
+    /// Exercises the exact press-key path: live mic → converter → streaming analyzer.
+    ///
+    /// This is the test that was missing while the app crashed on every dictation —
+    /// nothing else runs the AVAudioEngine tap. If this survives, a keypress will too.
+    @MainActor
+    private static func micCheck() async {
+        print("\nMic check — recording 2.5s from the default input:")
+        do {
+            let transcriber = Transcriber()
+            let format = try await transcriber.makeSession(locale: Locale(identifier: "en-US"))
+            let capture = AudioCapture()
+            let stream = try capture.start(analyzerFormat: format)
+            async let attach: Void = transcriber.start(inputSequence: stream)
+            try? await Task.sleep(for: .seconds(2.5))
+            capture.stop()
+            try await attach
+            let text = await transcriber.finish()
+
+            let summary = "miccheck: buffers=\(capture.buffersDelivered) "
+                + String(format: "peak=%.3f", capture.peakLevel)
+                + " transcript=\"\(text)\""
+            EventLog.log(summary)
+            if capture.buffersDelivered > 0 {
+                print("  ✓ audio flowed (\(capture.buffersDelivered) buffers, no crash)")
+                if !text.isEmpty { print("  heard: \(text)") }
+            } else {
+                print("  ✗ engine ran but no buffers arrived — mic permission for this launch context?")
+            }
+        } catch {
+            EventLog.log("miccheck FAILED: \(error.localizedDescription)")
+            print("  ✗ \(error.localizedDescription)")
         }
     }
 
