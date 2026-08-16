@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         controller.startListening()
         watchPhase()
         publishStatus()
+        controller.announce("Murmur ready — hold \(settings.hotkey.title) to dictate")
 
         // Ask for microphone up front; Accessibility is prompted from the menu, since it
         // requires a trip to System Settings and a relaunch on first grant.
@@ -67,7 +68,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         statusWatcher = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                StatusFile.write(hotkeyTapInstalled: controller.isHotkeyActive)
+                StatusFile.write(hotkeyTapInstalled: controller.isHotkeyActive,
+                                 phase: controller.phase.name)
                 // Permissions change while the app is running; keep it fresh.
                 controller.refreshPermissionState()
                 try? await Task.sleep(for: .seconds(2))
@@ -88,6 +90,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                     case .idle:
                         menuBarSymbol = "mic"
                         bar.hide()
+                    case .announce:
+                        menuBarSymbol = "mic"
+                        bar.show()
                     case .recording:
                         menuBarSymbol = "mic.fill"
                         bar.show()

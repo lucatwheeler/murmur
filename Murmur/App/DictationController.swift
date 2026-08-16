@@ -9,6 +9,7 @@ final class DictationController {
 
     enum Phase: Equatable {
         case idle
+        case announce(String)  // a transient message, e.g. "ready" on launch
         case recording
         case thinking          // transcript finalising + model cleanup
         case inserted(String)  // brief confirmation
@@ -16,6 +17,18 @@ final class DictationController {
 
         var isBusy: Bool {
             self == .recording || self == .thinking
+        }
+
+        /// Short label for the status file, so `--doctor` can see what the app is doing.
+        var name: String {
+            switch self {
+            case .idle:      return "idle"
+            case .announce:  return "announce"
+            case .recording: return "recording"
+            case .thinking:  return "thinking"
+            case .inserted:  return "inserted"
+            case .failed:    return "failed"
+            }
         }
     }
 
@@ -219,6 +232,19 @@ final class DictationController {
     }
 
     func dismissNotice() { notice = nil }
+
+    /// Shows a transient message in the floating bar.
+    ///
+    /// The menu bar icon is easy to miss — on a notched Mac with a busy menu bar, macOS
+    /// hides it entirely — so the app says hello where it can actually be seen.
+    func announce(_ message: String, for seconds: TimeInterval = 4) {
+        guard !phase.isBusy else { return }
+        phase = .announce(message)
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(seconds))
+            if case .announce = phase { phase = .idle }
+        }
+    }
 }
 
 /// Short system sounds for state changes. Quiet enough to live with all day.

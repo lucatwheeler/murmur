@@ -15,18 +15,20 @@ enum StatusFile {
         var accessibility: Bool
         var microphone: String
         var hotkeyTapInstalled: Bool
+        var phase: String
     }
 
     static var url: URL {
         VocabularyStore.defaultDirectory.appendingPathComponent("status.json")
     }
 
-    static func write(hotkeyTapInstalled: Bool) {
+    static func write(hotkeyTapInstalled: Bool, phase: String) {
         let snapshot = Snapshot(
             updated: Date(),
             accessibility: Permissions.hasAccessibility,
             microphone: describe(Permissions.microphoneStatus),
-            hotkeyTapInstalled: hotkeyTapInstalled
+            hotkeyTapInstalled: hotkeyTapInstalled,
+            phase: phase
         )
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601

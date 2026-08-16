@@ -8,13 +8,23 @@ struct BarView: View {
     var preview: String
     var mode: RefineMode
 
-    private var isCompact: Bool { preview.isEmpty }
+    private var isCompact: Bool { preview.isEmpty && announcement == nil }
+
+    private var announcement: String? {
+        if case .announce(let message) = phase { return message }
+        return nil
+    }
 
     var body: some View {
         HStack(spacing: 12) {
             leading
 
-            if !preview.isEmpty {
+            if let announcement {
+                Text(announcement)
+                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .foregroundStyle(.primary)
+                    .fixedSize()
+            } else if !preview.isEmpty {
                 Text(preview)
                     .font(.system(size: 13, weight: .regular, design: .rounded))
                     .foregroundStyle(.primary)
@@ -62,6 +72,10 @@ struct BarView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.orange)
+        case .announce:
+            Image(systemName: "mic.fill")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Color.accentColor)
         case .idle:
             Image(systemName: "mic.fill")
                 .font(.system(size: 14))
