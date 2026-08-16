@@ -136,8 +136,10 @@ final class VocabularyStore {
     // MARK: - Persistence
 
     private func load() {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
         guard let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode([VocabTerm].self, from: data)
+              let decoded = try? decoder.decode([VocabTerm].self, from: data)
         else { reindex(); return }
         terms = decoded
         reindex()
@@ -145,7 +147,10 @@ final class VocabularyStore {
 
     private func save() {
         let encoder = JSONEncoder()
+        // Readable on disk so the file can be hand-edited or version-controlled, and
+        // explicitly matched to the decoder above.
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(terms) else { return }
         try? data.write(to: url, options: .atomic)
     }

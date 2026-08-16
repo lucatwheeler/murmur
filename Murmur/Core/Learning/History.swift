@@ -49,13 +49,16 @@ final class HistoryStore {
     }
 
     private func load() {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
         guard let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode([Dictation].self, from: data) else { return }
+              let decoded = try? decoder.decode([Dictation].self, from: data) else { return }
         items = decoded
     }
 
     private func save() {
         let encoder = JSONEncoder()
+        // Must match the decoder above, or history silently vanishes on relaunch.
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(items) else { return }
         try? data.write(to: url, options: .atomic)

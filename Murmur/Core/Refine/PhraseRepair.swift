@@ -39,7 +39,8 @@ enum PhraseRepair {
                     let joined = rawWords[i..<(i + n)].joined(separator: " ")
                     let (core, trailing) = splitTrailingPunctuation(joined)
                     guard !core.isEmpty,
-                          let hit = lookup(core, in: vocabulary, spanWords: n) else { continue }
+                          let hit = lookup(core, in: vocabulary, spanWords: n,
+                                           isSentenceStart: i == 0) else { continue }
                     let candidate = Candidate(term: hit.term, distance: hit.distance,
                                               words: n, core: core, trailing: trailing,
                                               original: joined)
@@ -85,7 +86,8 @@ enum PhraseRepair {
     }
 
     private static func lookup(_ span: String, in vocab: VocabularyStore,
-                               spanWords: Int) -> (term: VocabTerm, distance: Int)? {
+                               spanWords: Int,
+                               isSentenceStart: Bool) -> (term: VocabTerm, distance: Int)? {
         let key = Phonetics.key(span)
         guard !key.isEmpty else { return nil }
 
@@ -105,7 +107,12 @@ enum PhraseRepair {
         // Never rewrite something that is already a perfectly good English word, or
         // "stand" turns into "Zustand" mid-sentence. This guards the exact-key path too:
         // "stand" and "Zustand" happen to share a phonetic key exactly.
-        if spanWords == 1, isCommonWord(span) { return nil }
+        //
+        // The exception is a word the recogniser capitalised mid-sentence: that's it
+        // guessing "proper noun I don't know", which is precisely when it substitutes a
+        // real word for one of your terms — "Tauri" comes back as "Tory".
+        let looksLikeGuessedName = !isSentenceStart && (span.first?.isUppercase ?? false)
+        if spanWords == 1, !looksLikeGuessedName, isCommonWord(span) { return nil }
 
         if let t = exact { return (t, 0) }
 

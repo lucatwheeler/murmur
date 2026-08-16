@@ -154,10 +154,12 @@ enum Phonetics {
     // MARK: - Fuzzy comparison
 
     /// How much phonetic drift to tolerate between two keys, scaled to the *shorter* of
-    /// the two. Scaling to the shorter one is what stops a long misheard span from
-    /// swallowing its neighbours: "post grease side" must not reach "Postgres".
+    /// the two so a long misheard span can't stretch to reach a short term.
+    /// Keys of two sounds or fewer get no slack — at that size everything collides.
     static func tolerance(_ a: String, _ b: String) -> Int {
-        min(2, min(a.count, b.count) / 4)
+        let shortest = min(a.count, b.count)
+        guard shortest > 2 else { return 0 }
+        return min(2, max(1, shortest / 3))
     }
 
     /// True when two phonetic keys are close enough to be the same term.

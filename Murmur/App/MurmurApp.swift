@@ -5,6 +5,11 @@ import AppKit
 struct MurmurApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
+    init() {
+        // Handles --doctor / --selftest and exits before any UI is created.
+        Doctor.runIfRequested()
+    }
+
     var body: some Scene {
         MenuBarExtra {
             MenuContent(controller: delegate.controller)
