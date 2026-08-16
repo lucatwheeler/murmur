@@ -47,7 +47,7 @@ final class AppSettings {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.mode = RefineMode(rawValue: defaults.string(forKey: Keys.mode) ?? "") ?? .light
-        self.hotkey = HotkeyChoice(rawValue: defaults.string(forKey: Keys.hotkey) ?? "") ?? .rightOption
+        self.hotkey = HotkeyChoice(rawValue: defaults.string(forKey: Keys.hotkey) ?? "") ?? .fn
         self.localeIdentifier = defaults.string(forKey: Keys.locale) ?? Locale.current.identifier
         self.soundEnabled = defaults.object(forKey: Keys.sound) as? Bool ?? true
         self.learnFromCorrections = defaults.object(forKey: Keys.learn) as? Bool ?? true
