@@ -33,6 +33,18 @@ private struct GeneralSettings: View {
                 }
                 .onChange(of: controller.settings.hotkey) { controller.updateHotkey() }
 
+                if let conflict = controller.settings.hotkey.systemConflict {
+                    Label(conflict, systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button("Open Keyboard Settings…") {
+                        NSWorkspace.shared.open(
+                            URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!
+                        )
+                    }
+                    .controlSize(.small)
+                }
+
                 Picker("Language", selection: $controller.settings.localeIdentifier) {
                     ForEach(installedLocales, id: \.self) { id in
                         Text(Locale.current.localizedString(forIdentifier: id) ?? id).tag(id)

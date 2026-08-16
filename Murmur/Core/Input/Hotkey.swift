@@ -28,6 +28,31 @@ enum HotkeyChoice: String, CaseIterable, Codable, Identifiable {
         case .fn:           return .maskSecondaryFn
         }
     }
+
+    /// The physical key that generates the modifier change.
+    ///
+    /// Matching on the flag alone is not enough: macOS sets the fn flag on arrow keys and
+    /// function keys too, so a plain Down-arrow would look exactly like "fn pressed" and
+    /// start a dictation. Pairing the flag with the originating keycode fixes that.
+    var keyCode: Int64 {
+        switch self {
+        case .rightOption:  return 61
+        case .leftOption:   return 58
+        case .rightCommand: return 54
+        case .fn:           return 63
+        }
+    }
+
+    /// Whether this key needs the user to disable a system default before it's usable.
+    var systemConflict: String? {
+        switch self {
+        case .fn:
+            return "Set “Press 🌐 to” to “Do Nothing” in System Settings → Keyboard, "
+                 + "or macOS will also open the emoji picker."
+        default:
+            return nil
+        }
+    }
 }
 
 /// Global push-to-talk listener.
@@ -101,6 +126,9 @@ final class HotkeyManager {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
 
         case .flagsChanged:
+            // Only react to the physical key we're bound to. Without the keycode check,
+            // any key that merely *carries* the flag (arrows carry fn) would trigger.
+            guard event.getIntegerValueField(.keyboardEventKeycode) == choice.keyCode else { return }
             let down = event.flags.contains(choice.deviceFlag)
             guard down != isDown else { return }
             isDown = down
