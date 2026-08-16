@@ -3,6 +3,12 @@ import AVFoundation
 import Observation
 
 /// Orchestrates one dictation: hold key → record → transcribe → refine → insert.
+///
+/// The cardinal rule, learned the hard way: **capture must start the instant the key goes
+/// down.** Speech-model setup can take over a second cold, and a user's first words come
+/// immediately — so the session is prepared *ahead of time*, audio flows into a buffering
+/// stream from t≈0, and the recogniser attaches whenever it's ready and drains the
+/// backlog. Setup latency becomes invisible instead of eating the start of every sentence.
 @Observable
 @MainActor
 final class DictationController {
@@ -46,15 +52,24 @@ final class DictationController {
 
     private let capture = AudioCapture()
     private let pipeline = RefinePipeline()
-    private var transcriber: Transcriber?
     private let hotkey = HotkeyManager()
+
+    /// A transcriber with its analyzer already prepared, waiting for the next press.
+    private var prepared: (transcriber: Transcriber, format: AVAudioFormat)?
+    private var preparing: Task<Void, Never>?
+
+    /// The session currently recording or finishing.
+    private var active: Transcriber?
+    /// Attaching the analyzer to the audio stream; end() awaits this before finishing.
+    private var attachTask: Task<Bool, Never>?
 
     private var recordingStarted: Date?
     private var contextForSession: String?
-    private var didStartCleanly = false
 
     /// Set when Accessibility is missing, so the UI can prompt rather than fail silently.
     private(set) var needsAccessibility = false
+    /// True when the global key monitors are installed.
+    private(set) var isHotkeyActive = false
 
     init(settings: AppSettings, vocabulary: VocabularyStore, history: HistoryStore) {
         self.settings = settings
@@ -71,102 +86,141 @@ final class DictationController {
 
     // MARK: - Lifecycle
 
-    /// True when the global key tap is actually installed and listening.
-    private(set) var isHotkeyActive = false
-
     func startListening() {
         hotkey.choice = settings.hotkey
         needsAccessibility = !Permissions.hasAccessibility
         isHotkeyActive = hotkey.start()
-        // Warm the model so the first dictation of the day isn't the slow one.
         pipeline.prewarm(mode: settings.mode, appContext: nil)
-    }
-
-    /// Re-checks permissions and, if Accessibility has just been granted, installs the key
-    /// tap that couldn't be created at launch. Without this, granting the permission
-    /// appears to do nothing until the app is restarted.
-    func refreshPermissionState() {
-        let trusted = Permissions.hasAccessibility
-        needsAccessibility = !trusted
-        if trusted && !isHotkeyActive {
-            isHotkeyActive = hotkey.start()
-        } else if !trusted && isHotkeyActive {
-            hotkey.stop()
-            isHotkeyActive = false
-        }
+        prepareNextSession()
     }
 
     func updateHotkey() {
         hotkey.choice = settings.hotkey
+        // Re-arm so the monitors log the new binding.
+        isHotkeyActive = hotkey.start()
     }
 
     func stopListening() {
         hotkey.stop()
+        isHotkeyActive = false
+    }
+
+    /// Re-checks permissions. Never touches the monitors mid-dictation.
+    func refreshPermissionState() {
+        needsAccessibility = !Permissions.hasAccessibility
+        guard !phase.isBusy else { return }
+        if !needsAccessibility && !isHotkeyActive {
+            isHotkeyActive = hotkey.start()
+        }
+    }
+
+    /// Builds the next recognition session in the background so a keypress never waits.
+    private func prepareNextSession() {
+        guard preparing == nil, prepared == nil else { return }
+        preparing = Task { @MainActor [weak self] in
+            defer { self?.preparing = nil }
+            do {
+                let transcriber = Transcriber()
+                let locale = self?.settings.locale ?? Locale(identifier: "en-US")
+                let format = try await transcriber.makeSession(locale: locale)
+                self?.prepared = (transcriber, format)
+                EventLog.log("session: prepared and waiting")
+            } catch {
+                EventLog.log("session: preparation FAILED — \(error.localizedDescription)")
+            }
+        }
     }
 
     // MARK: - Dictation
 
     private func begin() {
-        guard !phase.isBusy else { return }
+        guard !phase.isBusy else {
+            EventLog.log("begin: ignored, already \(phase.name)")
+            return
+        }
 
         notice = nil
         livePreview = ""
-        didStartCleanly = false
         contextForSession = settings.appAwareFormatting ? FrontmostApp.context : nil
-        let appName = FrontmostApp.name
-
-        phase = .recording
-        hotkey.isCapturing = true
         recordingStarted = Date()
+        hotkey.isCapturing = true
+        phase = .recording
         if settings.soundEnabled { Sounds.start() }
 
-        Task { @MainActor in
+        guard let (transcriber, format) = prepared.take() else {
+            // No session ready (first press after a failure, or preparation still
+            // running). Start capture anyway the moment we can.
+            EventLog.log("begin: no prepared session, building inline")
+            beginInline()
+            return
+        }
+
+        active = transcriber
+        transcriber.onUpdate = { [weak self] finalized, volatile in
+            Task { @MainActor in
+                self?.livePreview = (finalized + volatile)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+
+        // Capture starts NOW — synchronously, before the analyzer is attached.
+        // The stream buffers, so nothing said in the first instant is lost.
+        do {
+            let stream = try capture.start(analyzerFormat: format)
+            EventLog.log("begin: capture rolling")
+            attachTask = Task { @MainActor in
+                do {
+                    try await transcriber.start(inputSequence: stream)
+                    EventLog.log("begin: analyzer attached")
+                    return true
+                } catch {
+                    EventLog.log("begin: analyzer attach FAILED — \(error.localizedDescription)")
+                    return false
+                }
+            }
+        } catch {
+            EventLog.log("begin: capture FAILED — \(error.localizedDescription)")
+            fail(error.localizedDescription)
+        }
+    }
+
+    /// Fallback path when no session was pre-built.
+    private func beginInline() {
+        attachTask = Task { @MainActor in
             do {
                 let transcriber = Transcriber()
+                let format = try await transcriber.makeSession(locale: settings.locale)
+                // The user may have released while we were setting up.
+                guard self.phase == .recording else { return false }
+                self.active = transcriber
                 transcriber.onUpdate = { [weak self] finalized, volatile in
                     Task { @MainActor in
                         self?.livePreview = (finalized + volatile)
                             .trimmingCharacters(in: .whitespacesAndNewlines)
                     }
                 }
-                self.transcriber = transcriber
-
-                let format = try await transcriber.makeSession(locale: settings.locale)
                 let stream = try capture.start(analyzerFormat: format)
                 try await transcriber.start(inputSequence: stream)
-                didStartCleanly = true
-                _ = appName
+                EventLog.log("begin(inline): capture + analyzer up")
+                return true
             } catch {
-                await failStart(error)
+                EventLog.log("begin(inline): FAILED — \(error.localizedDescription)")
+                return false
             }
         }
     }
 
-    private func failStart(_ error: Error) async {
-        capture.stop()
-        await transcriber?.cancel()
-        transcriber = nil
-        hotkey.isCapturing = false
-        phase = .failed(error.localizedDescription)
-        if settings.soundEnabled { Sounds.error() }
-        scheduleReset(after: 3)
-    }
-
     private func end() {
-        guard phase == .recording else { return }
-
-        let audioSeconds = recordingStarted.map { Date().timeIntervalSince($0) } ?? 0
-        hotkey.isCapturing = false
-        capture.stop()
-        level = 0
-
-        // Too short to be speech — almost always an accidental brush of the key.
-        guard didStartCleanly, audioSeconds > 0.25 else {
-            Task { await transcriber?.cancel(); transcriber = nil }
-            phase = .idle
+        guard phase == .recording else {
+            EventLog.log("end: ignored, phase=\(phase.name)")
             return
         }
 
+        let audioSeconds = recordingStarted.map { Date().timeIntervalSince($0) } ?? 0
+        EventLog.log("end: released after \(String(format: "%.2f", audioSeconds))s")
+        hotkey.isCapturing = false
+        capture.stop()          // stop the mic promptly; the stream's backlog survives
+        level = 0
         phase = .thinking
         if settings.soundEnabled { Sounds.stop() }
 
@@ -175,11 +229,31 @@ final class DictationController {
         let mode = settings.mode
 
         Task { @MainActor in
-            guard let transcriber else { phase = .idle; return }
-            let raw = await transcriber.finish()
-            self.transcriber = nil
+            let attached = await attachTask?.value ?? false
+            attachTask = nil
+            let transcriber = active
+            active = nil
 
-            guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            defer { prepareNextSession() }
+
+            guard attached, let transcriber else {
+                EventLog.log("end: no analyzer — dropping")
+                fail("Recognition didn't start — try again.")
+                return
+            }
+
+            // A sub-quarter-second hold is a brush of the key, not speech.
+            guard audioSeconds > 0.25 else {
+                EventLog.log("end: too short, cancelled")
+                await transcriber.cancel()
+                phase = .idle
+                return
+            }
+
+            let raw = await transcriber.finish()
+            EventLog.log("end: transcript \(raw.count) chars")
+
+            guard !raw.isEmpty else {
                 phase = .idle
                 return
             }
@@ -190,6 +264,7 @@ final class DictationController {
 
             TextInjector.insert(result.text)
             if settings.soundEnabled { Sounds.inserted() }
+            EventLog.log("end: inserted \(result.text.count) chars (model=\(result.usedModel))")
 
             if let reason = result.guardTripped {
                 notice = "Kept your original wording — cleanup \(reason)."
@@ -202,6 +277,7 @@ final class DictationController {
                     duration: result.duration, audioSeconds: audioSeconds
                 ))
             }
+            TranscriptArchive.append(result.text, app: appName)
 
             // Applying a repair is evidence the term is real — bump its weight.
             for replacement in result.replacements {
@@ -215,13 +291,29 @@ final class DictationController {
 
     func cancel() {
         guard phase.isBusy else { return }
+        EventLog.log("cancel: user escape")
         hotkey.isCapturing = false
         capture.stop()
         level = 0
         livePreview = ""
-        Task { await transcriber?.cancel(); transcriber = nil }
+        let transcriber = active
+        active = nil
+        attachTask = nil
+        Task { await transcriber?.cancel() }
         phase = .idle
         if settings.soundEnabled { Sounds.cancel() }
+        prepareNextSession()
+    }
+
+    // MARK: - Helpers
+
+    private func fail(_ message: String) {
+        hotkey.isCapturing = false
+        capture.stop()
+        phase = .failed(message)
+        if settings.soundEnabled { Sounds.error() }
+        scheduleReset(after: 3)
+        prepareNextSession()
     }
 
     private func scheduleReset(after seconds: TimeInterval) {
@@ -234,9 +326,6 @@ final class DictationController {
     func dismissNotice() { notice = nil }
 
     /// Shows a transient message in the floating bar.
-    ///
-    /// The menu bar icon is easy to miss — on a notched Mac with a busy menu bar, macOS
-    /// hides it entirely — so the app says hello where it can actually be seen.
     func announce(_ message: String, for seconds: TimeInterval = 4) {
         guard !phase.isBusy else { return }
         phase = .announce(message)
@@ -244,6 +333,14 @@ final class DictationController {
             try? await Task.sleep(for: .seconds(seconds))
             if case .announce = phase { phase = .idle }
         }
+    }
+}
+
+private extension Optional {
+    /// Returns the value and clears the optional in one move.
+    mutating func take() -> Wrapped? {
+        defer { self = nil }
+        return self
     }
 }
 

@@ -31,10 +31,17 @@ struct MenuContent: View {
 
         Divider()
 
-        if let last = controller.history.items.first {
-            Button("Copy Last Dictation") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(last.final, forType: .string)
+        if !controller.history.items.isEmpty {
+            Menu("Recent — click to copy") {
+                ForEach(controller.history.items.prefix(10)) { item in
+                    Button(String(item.final.prefix(48)) + (item.final.count > 48 ? "…" : "")) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(item.final, forType: .string)
+                    }
+                }
+            }
+            Button("Open Transcript Archive") {
+                NSWorkspace.shared.open(TranscriptArchive.directory)
             }
         }
 
