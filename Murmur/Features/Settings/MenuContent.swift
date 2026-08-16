@@ -19,7 +19,7 @@ struct MenuContent: View {
             Divider()
         }
 
-        Text("Hold \(controller.settings.hotkey.title) to dictate")
+        Text("Hold \(controller.settings.hotkey.title) to dictate · double-tap to lock")
 
         Divider()
 

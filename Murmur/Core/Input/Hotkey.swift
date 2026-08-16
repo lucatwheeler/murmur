@@ -76,11 +76,18 @@ final class HotkeyManager {
     private var localMonitor: Any?
     private var isDown = false
 
+    /// True when a double-tap latched the recording open: the key is up but the session
+    /// runs until the next tap.
+    private var latched = false
+    private var lastDownAt: Date?
+
     /// Pending debounced release. macOS occasionally reports a modifier as briefly
     /// released while it is still physically held; a release only counts if no re-press
     /// arrives within the grace window.
     private var releaseTask: Task<Void, Never>?
-    private let releaseGraceMs = 150
+
+    /// Two DOWNs closer together than this are a double-tap.
+    private let doubleTapWindow: TimeInterval = 0.4
 
     /// Whether the monitors are installed. NSEvent global monitors silently deliver
     /// nothing without Accessibility permission, so installation alone isn't proof of
@@ -114,7 +121,20 @@ final class HotkeyManager {
         releaseTask?.cancel()
         releaseTask = nil
         isDown = false
+        latched = false
+        lastDownAt = nil
         isInstalled = false
+    }
+
+    /// Clears hold/latch state without touching the monitors. Called when the controller
+    /// ends a session by some path other than the key (Escape, a failure) — otherwise a
+    /// stale latch would swallow the next press.
+    func resetHold() {
+        releaseTask?.cancel()
+        releaseTask = nil
+        isDown = false
+        latched = false
+        lastDownAt = nil
     }
 
     private func handle(_ event: NSEvent) {
@@ -125,21 +145,47 @@ final class HotkeyManager {
             EventLog.log("hotkey: \(choice.rawValue) \(down ? "DOWN" : "UP") flags=0x\(String(event.modifierFlags.rawValue, radix: 16))")
 
             if down {
-                // A re-press inside the grace window is the tail of a micro-flap:
-                // swallow it and let the ongoing dictation continue.
+                // Latched and the key comes down again: that tap ends the recording.
+                if latched {
+                    EventLog.log("hotkey: latch closed by tap")
+                    latched = false
+                    isDown = false
+                    lastDownAt = nil
+                    onRelease?()
+                    return
+                }
+
+                // A re-press while a release is still in its grace window is either the
+                // second tap of a double-tap (shortly after the first DOWN) or a phantom
+                // flap mid-hold (long after it). Time since the first DOWN tells them apart.
                 if let pending = releaseTask {
                     pending.cancel()
                     releaseTask = nil
-                    EventLog.log("hotkey: phantom release swallowed")
+                    if let first = lastDownAt, Date().timeIntervalSince(first) < doubleTapWindow {
+                        latched = true
+                        EventLog.log("hotkey: double-tap — latched open")
+                    } else {
+                        EventLog.log("hotkey: phantom release swallowed")
+                    }
                     return
                 }
+
                 guard !isDown else { return }
                 isDown = true
+                lastDownAt = Date()
                 onPress?()
             } else {
+                // While latched the key is free — its UPs (including the tail of the
+                // latching tap) mean nothing.
+                guard !latched else { return }
                 guard isDown, releaseTask == nil else { return }
+
+                // A quick tap gets a longer grace so the second tap of a double-tap has
+                // time to arrive; a release after a real hold ends promptly.
+                let wasTap = lastDownAt.map { Date().timeIntervalSince($0) < 0.25 } ?? false
+                let graceMs = wasTap ? 300 : 150
                 releaseTask = Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .milliseconds(self?.releaseGraceMs ?? 150))
+                    try? await Task.sleep(for: .milliseconds(graceMs))
                     guard !Task.isCancelled, let self else { return }
                     self.releaseTask = nil
                     self.isDown = false

@@ -44,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         controller.startListening()
         watchPhase()
         publishStatus()
-        controller.announce("Hold \(settings.hotkey.title) to dictate", for: 2.5)
+        controller.announce("Hold \(settings.hotkey.title) to dictate · double-tap locks", for: 2.5)
 
         // Ask for microphone up front; Accessibility is prompted from the menu, since it
         // requires a trip to System Settings and a relaunch on first grant.

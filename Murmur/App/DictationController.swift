@@ -293,6 +293,7 @@ final class DictationController {
         guard phase.isBusy else { return }
         EventLog.log("cancel: user escape")
         hotkey.isCapturing = false
+        hotkey.resetHold()
         capture.stop()
         level = 0
         livePreview = ""
@@ -309,6 +310,7 @@ final class DictationController {
 
     private func fail(_ message: String) {
         hotkey.isCapturing = false
+        hotkey.resetHold()
         capture.stop()
         phase = .failed(message)
         if settings.soundEnabled { Sounds.error() }
