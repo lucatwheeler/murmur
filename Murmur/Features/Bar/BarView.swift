@@ -22,13 +22,13 @@ struct BarView: View {
     }
 
     var body: some View {
-        HStack(spacing: 13) {
+        HStack(spacing: 10) {
             leading
             label
             trailing
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 13)
+        .padding(.horizontal, 13)
+        .padding(.vertical, 8)
         .background {
             ZStack {
                 Capsule(style: .continuous)
@@ -38,24 +38,13 @@ struct BarView: View {
                 // peripheral vision.
                 if isRecording {
                     Capsule(style: .continuous)
-                        .fill(accent.opacity(0.16))
+                        .fill(accent.opacity(0.08))
                 }
 
                 Capsule(style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: isRecording ? 2 : 1)
+                    .strokeBorder(borderColor, lineWidth: 1)
             }
-            .shadow(color: .black.opacity(0.3), radius: 20, y: 6)
-            .shadow(color: isRecording ? accent.opacity(0.45) : .clear, radius: 22)
-        }
-        .overlay {
-            // A soft halo that breathes while the mic is live.
-            if isRecording {
-                Capsule(style: .continuous)
-                    .strokeBorder(accent.opacity(0.35), lineWidth: 6)
-                    .blur(radius: 7)
-                    .scaleEffect(pulse)
-                    .allowsHitTesting(false)
-            }
+            .shadow(color: .black.opacity(0.18), radius: 10, y: 3)
         }
         .animation(.spring(response: 0.34, dampingFraction: 0.8), value: preview.isEmpty)
         .animation(.easeOut(duration: 0.2), value: phase)
@@ -69,26 +58,26 @@ struct BarView: View {
         switch phase {
         case .recording:
             Waveform(level: level, tint: accent)
-                .frame(width: 54, height: 22)
+                .frame(width: 38, height: 16)
         case .thinking:
             ThinkingDots()
-                .frame(width: 54, height: 22)
+                .frame(width: 38, height: 16)
         case .inserted:
             Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 19, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.green)
                 .transition(.scale.combined(with: .opacity))
         case .failed:
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.orange)
         case .announce:
             Image(systemName: "mic.fill")
-                .font(.system(size: 16, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Color.accentColor)
         case .idle:
             Image(systemName: "mic.fill")
-                .font(.system(size: 15))
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
         }
     }
@@ -97,7 +86,7 @@ struct BarView: View {
     private var label: some View {
         if let announcement {
             Text(announcement)
-                .font(.system(size: 13.5, weight: .medium, design: .rounded))
+                .font(.system(size: 12, weight: .medium, design: .rounded))
                 .foregroundStyle(.primary)
                 .fixedSize()
         } else if isRecording || phase == .thinking {
@@ -107,17 +96,17 @@ struct BarView: View {
             ZStack(alignment: .leading) {
                 if preview.isEmpty {
                     Text(isRecording ? "Listening…" : "Transcribing…")
-                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
                         .foregroundStyle(isRecording ? accent : .secondary)
                 } else {
                     Text(preview)
-                        .font(.system(size: 13.5, weight: .regular, design: .rounded))
+                        .font(.system(size: 12, weight: .regular, design: .rounded))
                         .foregroundStyle(.primary)
                         .lineLimit(2)
                         .truncationMode(.head)
                 }
             }
-            .frame(width: 380, height: 36, alignment: .leading)
+            .frame(width: 300, height: 30, alignment: .leading)
         }
     }
 
@@ -126,7 +115,7 @@ struct BarView: View {
         switch phase {
         case .recording:
             Text(mode == .verbatim ? "verbatim · esc" : "esc to cancel")
-                .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                .font(.system(size: 9.5, weight: .medium, design: .rounded))
                 .foregroundStyle(.tertiary)
         case .failed(let message):
             Text(message)
@@ -147,7 +136,7 @@ struct BarView: View {
 
     private var borderColor: Color {
         switch phase {
-        case .recording: return accent.opacity(0.7)
+        case .recording: return accent.opacity(0.45)
         case .failed:    return .orange.opacity(0.4)
         case .inserted:  return .green.opacity(0.4)
         case .announce:  return Color.accentColor.opacity(0.35)
@@ -155,10 +144,6 @@ struct BarView: View {
         }
     }
 
-    private var pulse: CGFloat {
-        // Driven by the input level so the halo swells as you speak.
-        1.0 + CGFloat(min(level, 1)) * 0.05
-    }
 }
 
 /// Live input meter. Bars nearest the centre react most, which reads as a voice rather
@@ -172,11 +157,11 @@ private struct Waveform: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
-            HStack(alignment: .center, spacing: 3.5) {
+            HStack(alignment: .center, spacing: 2.5) {
                 ForEach(0..<bars, id: \.self) { i in
                     Capsule()
                         .fill(tint)
-                        .frame(width: 4, height: height(for: i, at: t))
+                        .frame(width: 3, height: height(for: i, at: t))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -190,8 +175,8 @@ private struct Waveform: View {
         let weight = 1 - distance * 0.5
         // A slow wobble keeps the bar alive during quiet passages.
         let wobble = 0.5 + 0.5 * sin(time * 6.5 + Double(index) * 1.1)
-        let amplitude = Double(max(level, 0.05)) * weight * (0.7 + wobble * 0.3)
-        return CGFloat(5 + amplitude * 17)
+        let amplitude = Double(max(level, 0.06)) * weight * (0.75 + wobble * 0.25)
+        return CGFloat(3 + amplitude * 13)
     }
 }
 

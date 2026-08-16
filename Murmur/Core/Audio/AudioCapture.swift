@@ -57,8 +57,8 @@ nonisolated final class AudioCapture {
 
             let rms = Self.rms(of: buffer)
             // Attack fast, release slow — makes the bar feel alive rather than twitchy.
-            let smoothed = rms > self.level ? self.level * 0.4 + rms * 0.6
-                                            : self.level * 0.85 + rms * 0.15
+            let smoothed = rms > self.level ? self.level * 0.2 + rms * 0.8
+                                            : self.level * 0.8 + rms * 0.2
             self.level = smoothed
             self.buffersDelivered += 1
             self.peakLevel = max(self.peakLevel, rms)
@@ -129,8 +129,11 @@ nonisolated final class AudioCapture {
         }
         let rms = (sum / Float(frames)).squareRoot()
 
-        // Map roughly -50..0 dBFS onto 0...1 so quiet speech still moves the bar.
+        // Conversational speech on a laptop mic sits around -35..-15 dBFS, so map that
+        // band across most of the range instead of wasting half of it on silence. The
+        // 0.6 exponent lifts the mid-levels, which is where a voice actually lives.
         let db = 20 * log10(max(rms, 1e-7))
-        return min(1, max(0, (db + 50) / 50))
+        let linear = min(1, max(0, (db + 42) / 30))
+        return pow(linear, 0.6)
     }
 }
