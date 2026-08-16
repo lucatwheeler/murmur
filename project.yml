@@ -1,0 +1,57 @@
+name: Murmur
+options:
+  bundleIdPrefix: com.ltw
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    DEAD_CODE_STRIPPING: YES
+
+targets:
+  Murmur:
+    type: application
+    platform: macOS
+    sources:
+      - Murmur
+    entitlements:
+      path: Murmur/Murmur.entitlements
+      properties:
+        com.apple.security.app-sandbox: false
+        com.apple.security.device.audio-input: true
+        com.apple.security.automation.apple-events: true
+    info:
+      path: Murmur/Info.plist
+      properties:
+        CFBundleName: Murmur
+        CFBundleDisplayName: Murmur
+        LSUIElement: true
+        LSMinimumSystemVersion: "26.0"
+        NSMicrophoneUsageDescription: "Murmur listens to your voice so it can type what you say."
+        NSSpeechRecognitionUsageDescription: "Murmur transcribes your speech on-device to turn it into text."
+        NSAppleEventsUsageDescription: "Murmur needs this to insert text into the app you are using."
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ltw.murmur
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: 1
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Automatic
+        COMBINE_HIDPI_IMAGES: YES
+
+  MurmurTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - MurmurTests
+    dependencies:
+      - target: Murmur
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ltw.murmur.tests
+        GENERATE_INFOPLIST_FILE: true
