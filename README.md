@@ -7,6 +7,12 @@ A local replacement for Wispr Flow, built on two things macOS 26 already ships: 
 `SpeechAnalyzer` for recognition and the on-device Foundation Model for cleanup. Nothing is
 downloaded and nothing leaves the machine.
 
+## Requirements
+
+- macOS 26 (Tahoe) on Apple Silicon — the recognition and cleanup engines ship with the OS
+- Apple Intelligence enabled for cleanup modes (Verbatim works without it)
+- Xcode command-line tools (`swiftc`) to build
+
 ## Build
 
 ```bash
@@ -103,3 +109,7 @@ Murmur/
     Bar/          the floating pill
     Settings/     menu bar + settings windows
 ```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
