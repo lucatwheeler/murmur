@@ -28,11 +28,25 @@ Security. Accessibility is what lets Murmur type into other apps; it can't work 
 
 ## Using it
 
-Hold **Right ⌥** and speak. Release and the text lands at your cursor. **Esc** while
-recording cancels.
+Hold the hotkey (**Globe/fn** by default — configurable) and speak. Release and the text
+lands at your cursor. **Double-tap** the hotkey to latch recording open hands-free; one
+more tap ends it. **Esc** cancels.
 
-The floating bar shows the live waveform, the words as they're recognised, and a checkmark
-when the text is inserted.
+A small black pill shows a live waveform riding your voice, the elapsed time, and a lock
+badge when latched. For always-on use, `./install.sh` installs to ~/Applications, starts
+Murmur at login, and restarts it if it crashes.
+
+Every transcript is appended to `~/Dictation/YYYY-MM.md`, and the menu bar lists the last
+ten with click-to-copy. `Murmur --doctor` prints a full health check;
+`--selftest file.wav` and `--miccheck` exercise the pipeline end to end.
+
+## Meetings
+
+When a meeting app (Zoom, Teams, Webex, FaceTime…) opens your microphone, Murmur asks —
+per meeting — whether to transcribe **your side** of the call to
+`~/Dictation/Meetings/`. Detection is metadata only; no audio is touched until you say
+yes. Remote participants aren't captured (that needs system-audio taps). Disable the
+prompts in Settings → Behaviour.
 
 ## The three modes
 
@@ -93,6 +107,8 @@ Measured on this machine, for 13.6s of speech:
   refused because both words are ordinary English. Correct it once and it's learned.
 - **Re-granting Accessibility after a rebuild.** Changing the signature invalidates the
   permission; remove and re-add Murmur in System Settings if it stops typing.
+- **The Globe/fn hotkey needs freeing.** Set System Settings → Keyboard → "Press 🌐 key
+  to" to "Do Nothing" (then log out once), or pick Right ⌥ in Murmur's settings instead.
 
 ## Layout
 
