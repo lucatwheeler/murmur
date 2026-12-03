@@ -45,8 +45,9 @@ ten with click-to-copy. `Murmur --doctor` prints a full health check;
 When a meeting app (Zoom, Teams, Webex, FaceTime…) opens your microphone, Murmur asks —
 per meeting — whether to transcribe **your side** of the call to
 `~/Dictation/Meetings/`. Detection is metadata only; no audio is touched until you say
-yes. Remote participants aren't captured (that needs system-audio taps). Disable the
-prompts in Settings → Behaviour.
+yes. It records microphone input, not a separate system-audio stream; other participants
+can still be picked up if their voices play through your speakers. Disable the prompts in
+Settings → Behaviour.
 
 ## The three modes
 
@@ -101,8 +102,9 @@ Measured on this machine, for 13.6s of speech:
 - **English works best.** Apple ships ~30 locales against Whisper's 100+.
 - **Cleanup needs Apple Intelligence enabled.** Without it, Murmur falls back to Verbatim
   and says so rather than failing.
-- **Some apps refuse the accessibility text API** (Electron apps, Google Docs). Murmur
-  falls back to clipboard paste and restores your clipboard afterwards.
+- **Text insertion uses clipboard paste**, with Accessibility used to inspect cursor context.
+  Murmur temporarily places the transcript on your clipboard and restores its prior contents
+  afterwards. Clipboard managers may retain that temporary text.
 - **The conservative matcher declines some real fixes.** "middle where" → "middleware" is
   refused because both words are ordinary English. Correct it once and it's learned.
 - **Re-granting Accessibility after a rebuild.** Changing the signature invalidates the
