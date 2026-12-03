@@ -1,11 +1,11 @@
 # Murmur
 
 Hold a key, talk, and your words appear wherever the cursor is. Entirely on-device, no
-subscription, no network.
+subscription, with recognition and cleanup performed locally.
 
 A local replacement for Wispr Flow, built on two things macOS 26 already ships: Apple's
 `SpeechAnalyzer` for recognition and the on-device Foundation Model for cleanup. Nothing is
-downloaded and nothing leaves the machine.
+sent to a cloud transcription service. macOS may download the required speech assets for your language.
 
 ## Requirements
 
