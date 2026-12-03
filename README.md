@@ -126,6 +126,14 @@ Murmur/
     Settings/     menu bar + settings windows
 ```
 
+## Logic checks
+
+```sh
+./run-tests.sh
+```
+
+These local checks exercise vocabulary repair and correction learning. They do not establish end-to-end recognition quality across microphones, accents or applications. The latency measurements above describe the author's machine, not a cross-device benchmark.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
